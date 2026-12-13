@@ -49,11 +49,7 @@ h2{font-size:13px;margin:10px 0 4px;color:var(--mute);font-weight:600}
 <section id="sheet">
   <div class="row">
     <select id="ap" aria-label="Airport"></select>
-    <select id="fd" aria-label="Channel">
-      <option value="twr">Tower</option><option value="gnd">Ground</option>
-      <option value="app">Approach</option><option value="dep">Departure</option>
-      <option value="atis">ATIS</option>
-    </select>
+    <select id="fd" aria-label="Channel"><option value="twr">Tower</option><option value="gnd">Ground</option><option value="del">Clearance</option><option value="app">Approach</option><option value="dep">Departure</option><option value="atis">ATIS</option></select>
   </div>
   <audio id="au" controls playsinline preload="none"></audio>
   <div class="row">
@@ -68,11 +64,11 @@ h2{font-size:13px;margin:10px 0 4px;color:var(--mute);font-weight:600}
   <div id="log"><p class="dim">Watching for squawk 7500, 7600 and 7700.</p></div>
   <h2>Stream address</h2>
   <div class="row"><input id="url" aria-label="Stream URL" inputmode="url" autocapitalize="off"></div>
-  <div class="dim" style="font-size:12px">Edit this if a channel does not play. Check the station name on the airport's LiveATC page.</div>
+  <div class="dim" style="font-size:12px">Edit this if a channel does not play. If a stream fails, Listen opens the airport page on LiveATC.</div>
 </section>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script>
-const APS={KJFK:["New York JFK",40.6398,-73.7789],KLAX:["Los Angeles",33.9425,-118.4081],KORD:["Chicago O'Hare",41.9786,-87.9048],KATL:["Atlanta",33.6407,-84.4277],KSFO:["San Francisco",37.6213,-122.379],KDFW:["Dallas Fort Worth",32.8998,-97.0403],KSEA:["Seattle",47.4502,-122.3088],KBOS:["Boston",42.3656,-71.0096],KDEN:["Denver",39.8561,-104.6737],KLAS:["Las Vegas",36.084,-115.1537],KMIA:["Miami",25.7959,-80.287],KIAD:["Washington Dulles",38.9531,-77.4565]};
+const APS={KJFK:["New York JFK",40.6398,-73.7789],KLAX:["Los Angeles",33.9425,-118.4081],KORD:["Chicago O'Hare",41.9786,-87.9048],KATL:["Atlanta",33.6407,-84.4277],KSFO:["San Francisco",37.6213,-122.379],KDFW:["Dallas Fort Worth",32.8998,-97.0403],KSEA:["Seattle",47.4502,-122.3088],KBOS:["Boston",42.3656,-71.0096],KDEN:["Denver",39.8561,-104.6737],KLAS:["Las Vegas",36.084,-115.1537],KMIA:["Miami",25.7959,-80.287],KIAD:["Washington Dulles",38.9531,-77.4565],KCVG:["Cincinnati / N. Kentucky",39.0488,-84.6678],PANC:["Anchorage",61.1744,-149.9964]};
 const $=id=>document.getElementById(id);
 const ap=$('ap'),fd=$('fd'),au=$('au'),url=$('url');
 for(const k in APS){ap.add(new Option(k+" · "+APS[k][0],k))}
@@ -117,7 +113,9 @@ function load(){
 }
 ap.onchange=fd.onchange=load;
 $('play').onclick=()=>{
-  if(au.paused||au.src!==url.value){au.src=url.value;au.play().then(()=>$('play').textContent='Stop').catch(()=>log('tx','Stream would not start. Edit the address below.'))}
+  const u=url.value.trim();
+  if(!u)return;
+  if(au.paused||au.src!==u){au.src=u;au.play().then(()=>$('play').textContent='Stop').catch(()=>{log('tx','Stream would not start. Opening this airport on LiveATC instead.');window.open('https://www.liveatc.net/search/?icao='+ap.value,'_blank','noopener')})}
   else{au.pause();$('play').textContent='Listen'}
 };
 au.onpause=()=>$('play').textContent='Listen';
