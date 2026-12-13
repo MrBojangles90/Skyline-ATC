@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skyline ATC</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0e1a22">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+:root{--bg:#0e1a22;--panel:#16262f;--line:#27404c;--text:#e6eef2;--mute:#8fa6b2;--ac:#7fd1e8;--hot:#ffb347;--bad:#ff5a4d;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:15px/1.4 "Avenir Next",ui-rounded,system-ui,sans-serif}
+body{display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+#map{flex:1;min-height:0;background:#0b141a}
+.leaflet-container{font:inherit}
+#alert{display:none;background:var(--bad);color:#fff;padding:8px 14px;font-weight:600}
+#alert.on{display:block}
+#sheet{background:var(--panel);border-top:1px solid var(--line);padding:12px 14px calc(12px + env(safe-area-inset-bottom));max-height:46%;overflow:auto}
+.row{display:flex;gap:8px;margin-bottom:8px}
+select,input,button{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 10px;min-width:0}
+select,input{flex:1}
+button{cursor:pointer;font-weight:600}
+button.go{background:var(--hot);color:#1b1305;border-color:var(--hot)}
+button.on{border-color:var(--hot);color:var(--hot)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+audio{width:100%;height:36px;margin-bottom:8px}
+h2{font-size:13px;margin:10px 0 4px;color:var(--mute);font-weight:600}
+#info{color:var(--mute);margin-bottom:6px;font-variant-numeric:tabular-nums}
+#tx,#log{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;max-height:110px;overflow:auto;color:var(--text);font-size:14px}
+#tx p,#log p{margin:0 0 4px}
+.dim{color:var(--mute)}
+.pl{transition:transform .4s linear}
+.pl svg{display:block;filter:drop-shadow(0 0 2px #000)}
+.pl b{position:absolute;left:20px;top:-2px;font:600 11px ui-rounded,system-ui;color:var(--text);text-shadow:0 0 3px #000,0 0 3px #000;white-space:nowrap}
+.pl.sel b{color:var(--hot)}
+.pl.emg b{color:var(--bad)}
+@media (prefers-reduced-motion:reduce){.pl{transition:none}}
+</style>
+</head>
+<body>
+<div id="alert" role="alert"></div>
+<div id="map"></div>
+<section id="sheet">
+  <div class="row">
+    <select id="ap" aria-label="Airport"></select>
+    <select id="fd" aria-label="Channel">
+      <option value="twr">Tower</option><option value="gnd">Ground</option>
+      <option value="app">Approach</option><option value="dep">Departure</option>
+      <option value="atis">ATIS</option>
+    </select>
+  </div>
+  <audio id="au" controls playsinline preload="none"></audio>
+  <div class="row">
+    <button id="play" class="go">Listen</button>
+    <button id="tr">Transcribe</button>
+    <button id="fl">Follow</button>
+  </div>
+  <div id="info">Tap an aircraft to see details.</div>
+  <h2>Transcript</h2>
+  <div id="tx"><p class="dim">Press Transcribe, then hold the phone near its speaker. Iphone Safari only hears the microphone.</p></div>
+  <h2>Alerts</h2>
+  <div id="log"><p class="dim">Watching for squawk 7500, 7600 and 7700.</p></div>
+  <h2>Stream address</h2>
+  <div class="row"><input id="url" aria-label="Stream URL" inputmode="url" autocapitalize="off"></div>
+  <div class="dim" style="font-size:12px">Edit this if a channel does not play. Check the station name on the airport's LiveATC page.</div>
+</section>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+const APS={KJFK:["New York JFK",40.6398,-73.7789],KLAX:["Los Angeles",33.9425,-118.4081],KORD:["Chicago O'Hare",41.9786,-87.9048],KATL:["Atlanta",33.6407,-84.4277],KSFO:["San Francisco",37.6213,-122.379],KDFW:["Dallas Fort Worth",32.8998,-97.0403],KSEA:["Seattle",47.4502,-122.3088],KBOS:["Boston",42.3656,-71.0096],KDEN:["Denver",39.8561,-104.6737],KLAS:["Las Vegas",36.084,-115.1537],KMIA:["Miami",25.7959,-80.287],KIAD:["Washington Dulles",38.9531,-77.4565]};
+const $=id=>document.getElementById(id);
+const ap=$('ap'),fd=$('fd'),au=$('au'),url=$('url');
+for(const k in APS){ap.add(new Option(k+" · "+APS[k][0],k))}
+ap.value=localStorage.ap||'KJFK'; fd.value=localStorage.fd||'twr';
+const map=L.map('map',{zoomControl:false,attributionControl:true}).setView([APS[ap.value][1],APS[ap.value][2]],10);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:17,attribution:'© OpenStreetMap, © CARTO · ADS-B: adsb.lol'}).addTo(map);
+let marks={},sel=null,follow=false,seen={},timer;
+const plane=(t,c)=>`<svg width="20" height="20" viewBox="0 0 20 20" style="transform:rotate(${t||0}deg)"><path d="M10 1l2 7 7 4v2l-7-2v4l2 2v1l-4-1-4 1v-1l2-2v-4l-7 2v-2l7-4z" fill="${c}"/></svg>`;
+function setUrl(){url.value=`https://d.liveatc.net/${ap.value.toLowerCase()}_${fd.value}`}
+function log(el,msg,cls){const p=document.createElement('p');if(cls)p.className=cls;p.textContent=msg;const e=$(el);if(e.firstChild&&e.firstChild.className==='dim'&&!cls)e.innerHTML='';e.prepend(p)}
+function banner(m){const a=$('alert');a.textContent=m;a.classList.add('on');clearTimeout(banner.t);banner.t=setTimeout(()=>a.classList.remove('on'),20000)}
+async function poll(){
+  const [,la,lo]=APS[ap.value];
+  try{
+    const r=await fetch(`https://api.adsb.lol/v2/point/${la}/${lo}/40`);
+    const j=await r.json(),list=(j.ac||[]).filter(a=>a.lat!=null&&a.lon!=null),now={};
+    for(const a of list){
+      const id=a.hex,emg=['7500','7600','7700'].includes(a.squawk)||(a.emergency&&a.emergency!=='none');
+      now[id]=1;
+      const call=(a.flight||a.r||id).trim();
+      const col=emg?'#ff5a4d':id===sel?'#ffb347':'#7fd1e8';
+      const ic=L.divIcon({className:'pl'+(id===sel?' sel':'')+(emg?' emg':''),html:plane(a.track,col)+`<b>${call}</b>`,iconSize:[20,20],iconAnchor:[10,10]});
+      let m=marks[id];
+      if(m){m.setLatLng([a.lat,a.lon]);m.setIcon(ic)}else{m=marks[id]=L.marker([a.lat,a.lon],{icon:ic}).addTo(map).on('click',()=>pick(id))}
+      m.d={call,alt:a.alt_baro,gs:a.gs,type:a.t,sq:a.squawk,hdg:a.track};
+      if(emg&&!seen[id+a.squawk]){seen[id+a.squawk]=1;const msg=`${call} squawking ${a.squawk||'emergency'} near ${ap.value}`;banner(msg);log('log',new Date().toLocaleTimeString()+'  '+msg)}
+    }
+    for(const id in marks)if(!now[id]){map.removeLayer(marks[id]);delete marks[id]}
+    if(sel&&marks[sel]){show();if(follow)map.panTo(marks[sel].getLatLng())}
+  }catch(e){$('info').textContent='Could not load aircraft. Check your connection.'}
+}
+function pick(id){sel=id;show();poll()}
+function show(){const d=marks[sel]&&marks[sel].d;if(!d)return;
+  $('info').textContent=`${d.call} · ${d.type||'?'} · ${d.alt==='ground'?'on ground':(d.alt??'?')+' ft'} · ${Math.round(d.gs||0)} kt · hdg ${Math.round(d.hdg||0)}°`}
+function load(){
+  localStorage.ap=ap.value;localStorage.fd=fd.value;setUrl();
+  const a=APS[ap.value];map.setView([a[1],a[2]],10);
+  for(const id in marks)map.removeLayer(marks[id]);marks={};sel=null;
+  clearInterval(timer);poll();timer=setInterval(poll,5000);
+  if(!au.paused){au.src=url.value;au.play().catch(()=>{})}
+}
+ap.onchange=fd.onchange=load;
+$('play').onclick=()=>{
+  if(au.paused||au.src!==url.value){au.src=url.value;au.play().then(()=>$('play').textContent='Stop').catch(()=>log('tx','Stream would not start. Edit the address below.'))}
+  else{au.pause();$('play').textContent='Listen'}
+};
+au.onpause=()=>$('play').textContent='Listen';
+$('fl').onclick=()=>{follow=!follow;$('fl').classList.toggle('on',follow);if(follow&&sel&&marks[sel])map.panTo(marks[sel].getLatLng());else if(follow&&!sel)$('info').textContent='Tap an aircraft first, then Follow.'};
+let rec=null;
+$('tr').onclick=()=>{
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){log('tx','This browser has no speech recognition.');return}
+  if(rec){rec.stop();return}
+  rec=new SR();rec.continuous=true;rec.interimResults=false;rec.lang='en-US';
+  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)log('tx',e.results[i][0].transcript.trim())};
+  rec.onend=()=>{if(rec&&rec.keep){rec.start()}else{rec=null;$('tr').classList.remove('on');$('tr').textContent='Transcribe'}};
+  rec.onerror=e=>log('tx','Transcription stopped: '+e.error);
+  rec.keep=true;rec.start();$('tr').classList.add('on');$('tr').textContent='Stop';
+  const stop=rec.stop.bind(rec);rec.stop=()=>{rec.keep=false;stop()};
+};
+url.onchange=()=>{au.src=url.value;if(!au.paused)au.play()};
+map.on('dragstart',()=>{follow=false;$('fl').classList.remove('on')});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+load();
+</script>
+</body>
+</html>
