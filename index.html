@@ -80,12 +80,25 @@ const plane=(t,c)=>`<svg width="20" height="20" viewBox="0 0 20 20" style="trans
 function setUrl(){url.value=`https://d.liveatc.net/${ap.value.toLowerCase()}_${fd.value}`}
 function log(el,msg,cls){const p=document.createElement('p');if(cls)p.className=cls;p.textContent=msg;const e=$(el);if(e.firstChild&&e.firstChild.className==='dim'&&!cls)e.innerHTML='';e.prepend(p)}
 function banner(m){const a=$('alert');a.textContent=m;a.classList.add('on');clearTimeout(banner.t);banner.t=setTimeout(()=>a.classList.remove('on'),20000)}
+let pref=0,osAt=0,osJ=null,osK='';
 async function getAc(la,lo){
   let why='';
-  for(const [n,b] of [['adsb.lol','https://api.adsb.lol'],['adsb.one','https://api.adsb.one'],['airplanes.live','https://api.airplanes.live']]){
-    try{const r=await fetch(`${b}/v2/point/${la}/${lo}/40`);
+  const SRC=['adsb.lol','adsb.one','opensky'];
+  for(let k=0;k<3;k++){
+    const i=(pref+k)%3,n=SRC[i];
+    try{
+      if(n==='opensky'){
+        if(osJ&&osK===la+','+lo&&Date.now()-osAt<60000)return {j:osJ,n};
+        const dy=0.7,dx=0.7/Math.cos(la*Math.PI/180);
+        const r=await fetch(`https://opensky-network.org/api/states/all?lamin=${la-dy}&lamax=${la+dy}&lomin=${lo-dx}&lomax=${lo+dx}`);
+        if(!r.ok){why+=n+' '+r.status+'; ';continue}
+        const o=await r.json();
+        osJ={ac:(o.states||[]).filter(t=>t[5]!=null&&t[6]!=null).map(t=>({hex:t[0],flight:t[1],lat:t[6],lon:t[5],alt_baro:t[8]?'ground':(t[7]==null?null:Math.round(t[7]*3.281)),gs:(t[9]||0)*1.944,track:t[10],squawk:t[14]}))};
+        osAt=Date.now();osK=la+','+lo;pref=i;return {j:osJ,n};
+      }
+      const r=await fetch(`${n==='adsb.lol'?'https://api.adsb.lol':'https://api.adsb.one'}/v2/point/${la}/${lo}/40`);
       if(!r.ok){why+=n+' '+r.status+'; ';continue}
-      return {j:await r.json(),n}
+      pref=i;return {j:await r.json(),n}
     }catch(e){why+=n+' blocked; '}
   }
   throw new Error(why)
