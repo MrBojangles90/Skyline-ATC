@@ -87,6 +87,7 @@ async function poll(){
   const [,la,lo]=APS[ap.value];
   try{
     const r=await fetch(`https://api.adsb.lol/v2/point/${la}/${lo}/40`);
+    if(r.status===429){$('info').textContent='Daily free limit reached for aircraft data. It resets within 24 hours.';return}
     const j=await r.json(),list=(j.ac||[]).filter(a=>a.lat!=null&&a.lon!=null),now={};
     for(const a of list){
       const id=a.hex,emg=['7500','7600','7700'].includes(a.squawk)||(a.emergency&&a.emergency!=='none');
@@ -110,7 +111,7 @@ function load(){
   localStorage.ap=ap.value;localStorage.fd=fd.value;setUrl();
   const a=APS[ap.value];map.setView([a[1],a[2]],10);
   for(const id in marks)map.removeLayer(marks[id]);marks={};sel=null;
-  clearInterval(timer);poll();timer=setInterval(poll,5000);
+  clearInterval(timer);poll();timer=setInterval(()=>{if(!document.hidden)poll()},30000);
   if(!au.paused){au.src=url.value;au.play().catch(()=>{})}
 }
 ap.onchange=fd.onchange=load;
