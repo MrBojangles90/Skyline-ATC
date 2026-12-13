@@ -80,12 +80,20 @@ const plane=(t,c)=>`<svg width="20" height="20" viewBox="0 0 20 20" style="trans
 function setUrl(){url.value=`https://d.liveatc.net/${ap.value.toLowerCase()}_${fd.value}`}
 function log(el,msg,cls){const p=document.createElement('p');if(cls)p.className=cls;p.textContent=msg;const e=$(el);if(e.firstChild&&e.firstChild.className==='dim'&&!cls)e.innerHTML='';e.prepend(p)}
 function banner(m){const a=$('alert');a.textContent=m;a.classList.add('on');clearTimeout(banner.t);banner.t=setTimeout(()=>a.classList.remove('on'),20000)}
+async function getAc(la,lo){
+  let why='';
+  for(const [n,b] of [['adsb.lol','https://api.adsb.lol'],['adsb.one','https://api.adsb.one'],['airplanes.live','https://api.airplanes.live']]){
+    try{const r=await fetch(`${b}/v2/point/${la}/${lo}/40`);
+      if(!r.ok){why+=n+' '+r.status+'; ';continue}
+      return {j:await r.json(),n}
+    }catch(e){why+=n+' blocked; '}
+  }
+  throw new Error(why)
+}
 async function poll(){
   const [,la,lo]=APS[ap.value];
   try{
-    const r=await fetch(`https://api.adsb.lol/v2/point/${la}/${lo}/40`);
-    if(r.status===429){$('info').textContent='Daily free limit reached for aircraft data. It resets within 24 hours.';return}
-    const j=await r.json(),list=(j.ac||[]).filter(a=>a.lat!=null&&a.lon!=null),now={};
+    const {j,n:src}=await getAc(la,lo),list=(j.ac||j.aircraft||[]).filter(a=>a.lat!=null&&a.lon!=null),now={};
     for(const a of list){
       const id=a.hex,emg=['7500','7600','7700'].includes(a.squawk)||(a.emergency&&a.emergency!=='none');
       now[id]=1;
@@ -98,8 +106,9 @@ async function poll(){
       if(emg&&!seen[id+a.squawk]){seen[id+a.squawk]=1;const msg=`${call} squawking ${a.squawk||'emergency'} near ${ap.value}`;banner(msg);log('log',new Date().toLocaleTimeString()+'  '+msg)}
     }
     for(const id in marks)if(!now[id]){map.removeLayer(marks[id]);delete marks[id]}
+    if(!sel)$('info').textContent=`${list.length} aircraft near ${ap.value} · data: ${src}`;
     if(sel&&marks[sel]){show();if(follow)map.panTo(marks[sel].getLatLng())}
-  }catch(e){$('info').textContent='Could not load aircraft. Check your connection.'}
+  }catch(e){$('info').textContent='No aircraft data: '+e.message}
 }
 function pick(id){sel=id;show();poll()}
 function show(){const d=marks[sel]&&marks[sel].d;if(!d)return;
